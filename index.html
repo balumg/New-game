@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Echoes of Ember — Pixel Upgrade</title>
+<style>
+  :root{--bg:#071022;--panel:#0b1424;--muted:#9fb0c9;--text:#e7f0ff;--accent:#1e90ff}
+  body{margin:0;background:linear-gradient(180deg,#04101a,#071022);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}
+  .wrap{max-width:1100px;margin:10px auto;padding:12px;display:grid;grid-template-columns:1fr 360px;gap:12px}
+  @media (max-width:1050px){.wrap{grid-template-columns:1fr}}
+  header{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+  .logo{width:56px;height:56px;border-radius:8px;background:linear-gradient(135deg,#0ea5e9,#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:800;color:#071022}
+  h1{margin:0;font-size:1.2rem}
+  .panel{background:linear-gradient(180deg,var(--panel),rgba(11,18,48,0.6));border-radius:12px;padding:12px;box-shadow:0 8px 22px rgba(2,6,23,0.6)}
+  canvas{display:block;background:#081428;border-radius:6px}
+  .hud{display:flex;gap:8px;margin-top:8px;align-items:center}
+  .stat{padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.02)}
+  .small{font-size:0.9rem;color:#9fb0c9}
+  .btn{padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);cursor:pointer;color:var(--text)}
+  .list{max-height:200px;overflow:auto;margin-top:8px;padding:6px;border-radius:8px;background:rgba(255,255,255,0.01)}
+</style>
+</head>
+<body>
+<div style="max-width:1100px;margin:8px auto;padding:8px">
+  <header>
+    <div class="logo">EE</div>
+    <div>
+      <h1>Echoes of Ember — Pixel Sprites</h1>
+      <div class="small">Player: black hair, blue hoodie. NPCs & bosses converted to pixel-art — edgy palette.</div>
+    </div>
+  </header>
+</div>
+
+<div class="wrap">
+  <div class="panel">
+    <canvas id="world" width="640" height="360"></canvas>
+    <div class="hud">
+      <div class="stat"><div class="small">Player</div><div id="pname" style="font-weight:800">Aster</div></div>
+      <div style="flex:1">
+        <div class="small">HP</div>
+        <div style="background:rgba(255,255,255,0.03);height:12px;border-radius:8px;overflow:hidden">
+          <div id="hpfill" style="height:100%;width:100%;background:linear-gradient(90deg,#10b981,#3b82f6)"></div>
+        </div>
+      </div>
+      <div class="stat"><div class="small">Gold</div><div id="gold">35</div></div>
+    </div>
+
+    <!-- battle overlay -->
+    <div id="battleWrap" style="margin-top:12px;display:none" class="panel">
+      <canvas id="battle" width="640" height="260"></canvas>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn" id="btnFight">FIGHT</button>
+        <button class="btn" id="btnAct">ACT</button>
+        <button class="btn" id="btnItem">ITEM</button>
+        <button class="btn" id="btnMercy">MERCY</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>Inventory</strong><div class="small">Equip & Use</div>
+    </div>
+    <div id="inv" class="list"></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="btn" id="openShop">Shop</button>
+      <button class="btn" id="saveBtn">Save</button>
+      <button class="btn" id="loadBtn">Load</button>
+    </div>
+
+    <div style="margin-top:12px">
+      <strong>NPCs Nearby</strong>
+      <div id="near" class="small" style="margin-top:6px">—</div>
+      <div style="margin-top:8px"><button class="btn" id="talkBtn">Talk</button> <button class="btn" id="bossBtn">Go to Boss</button></div>
+    </div>
+
+    <div style="margin-top:12px">
+      <strong>Settings</strong>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button class="btn" id="toggleMusic">Toggle Music</button>
+        <button class="btn" id="toggleSfx">Toggle SFX</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer style="text-align:center;color:#9fb0c9;padding:10px">All sprites are original, embedded pixel arrays. School-friendly & offline.</footer>
+
+<script>
+/* ======================
+   Pixel Sprite Upgrade — Single file
+   - Custom original sprites in Undertale-like pixel style
+   - Player (blue hoodie), NPCs (shopkeeper, rival, ghost)
+   - Bosses: Shadow Monster & Guardian Golem (multi-phase)
+   - Sprites stored as small 2D arrays (color indices), scaled at render
+   - Overworld with movement & interactions; battle uses these sprites
+   ====================== */
+
+/* ---------- Palette (edgy/dark) ---------- */
+const PALETTE = {
+  0: '#00000000', // transparent
+  1: '#071022', // very dark
+  2: '#101827',
+  3: '#203240',
+  4: '#0b1230',
+  5: '#f2f6fb', // light (for face/highlights)
+  6: '#0b0b0b', // dark hair edge
+  7: '#0f1724',
+  8: '#0d4a7a', // hoodie blue
+  9: '#0a6fb2', // lighter blue
+  10: '#c9a160', // accent (belt)
+  11: '#7c3aed', // purple accent
+  12: '#6b7280', // muted gray
+  13: '#ff6b6b', // red (shadow boss)
+  14: '#ffd36b', // warm accent
+  15: '#8b939b'  // stone gray
+};
+
+/* ---------- Sprite utility: draw pixel-map scaled ---------- */
+function drawPixelMap(ctx, map, sx, sy, scale=3){
+  for(let y=0;y<map.length;y++){
+    for(let x=0;x<map[0].length;x++){
+      const idx = map[y][x];
+      if(idx===0) continue;
+      ctx.fillStyle = PALETTE[idx] || '#ff00ff';
+      ctx.fillRect(sx + x*scale, sy + y*scale, scale, scale);
+    }
+  }
+}
+
+/* ---------- Small sprite sheets (frames) ----------
+   We'll use small widths/heights (e.g., 12x16 pixels) scaled up for the canvas.
+   All sprites are original and compact.
+-------------------------------------------------*/
+
+/* Player: 3 frames (walk left, idle, walk right) — 12x16 */
+const PLAYER_SPRITES = {
+  down: [
+    // idle (12x16)
+    [
+      [0,0,0,0,6,6,6,6,0,0,0,0],
+      [0,0,0,6,6,5,5,6,6,0,0,0],
+      [0,0,6,5,5,5,5,5,5,6,0,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,9,9,9,8,5,5,6,0],
+      [0,6,5,8,9,9,9,8,5,5,6,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,0,6,5,5,10,5,5,5,6,0,0],
+      [0,0,0,6,5,5,5,5,6,0,0,0],
+      [0,0,0,0,6,6,6,6,0,0,0,0],
+      [0,0,0,0,0,14,0,0,0,0,0,0],
+      [0,0,0,0,14,14,14,0,0,0,0,0],
+      [0,0,0,0,0,14,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0]
+    ],
+    // left step
+    [
+      [0,0,0,0,6,6,6,6,0,0,0,0],
+      [0,0,0,6,6,5,5,6,6,0,0,0],
+      [0,0,6,5,5,5,5,5,5,6,0,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,9,9,9,8,5,5,6,0],
+      [0,6,5,8,9,9,9,8,5,5,6,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,0,6,5,8,8,8,5,5,6,0,0],
+      [0,0,0,6,5,5,5,6,0,0,0,0],
+      [0,0,0,0,6,5,5,0,0,0,0,0],
+      [0,0,0,0,6,6,6,0,0,0,0,0],
+      [0,0,0,0,0,14,0,0,0,0,0,0],
+      [0,0,0,0,14,14,14,0,0,0,0,0],
+      [0,0,0,0,0,14,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0]
+    ],
+    // right step (mirror)
+    [
+      [0,0,0,0,6,6,6,6,0,0,0,0],
+      [0,0,0,6,6,5,5,6,6,0,0,0],
+      [0,0,6,5,5,5,5,5,5,6,0,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,9,9,9,8,5,5,6,0],
+      [0,6,5,8,9,9,9,8,5,5,6,0],
+      [0,0,6,5,8,8,8,5,5,6,0,0],
+      [0,6,5,8,8,8,8,8,5,5,6,0],
+      [0,6,5,8,8,5,5,6,5,5,6,0],
+      [0,0,0,0,6,5,5,0,0,0,0,0],
+      [0,0,0,0,6,6,6,0,0,0,0,0],
+      [0,0,0,0,0,14,0,0,0,0,0,0],
+      [0,0,0,0,14,14,14,0,0,0,0,0],
+      [0,0,0,0,0,14,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0]
+    ]
+  ]
+};
+
+/* NPC Sprites:
+   - Shopkeeper (goofy): 10x14
+   - Rival: 12x16
+   - Ghost: 10x12 (semi-transparent using palette index 0 for transparency)
+*/
+const SHOPKEEPER = {
+  idle: [
+    [0,0,0,0,6,6,6,0,0,0],
+    [0,0,0,6,5,5,5,6,0,0],
+    [0,0,6,5,8,8,8,5,6,0],
+    [0,6,5,8,10,8,10,8,5,6],
+    [0,6,5,8,8,8,8,8,5,6],
+    [0,6,5,8,9,9,9,8,5,6],
+    [0,6,5,8,8,8,8,8,5,6],
+    [0,0,6,5,5,5,5,5,6,0],
+    [0,0,0,6,5,5,5,6,0,0],
+    [0,0,0,0,6,6,6,0,0,0],
+    [0,0,0,0,14,14,0,0,0,0],
+    [0,0,0,14,14,14,14,0,0,0],
+    [0,0,0,0,14,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0]
+  ]
+};
+
+const RIVAL = {
+  idle: [
+    [0,0,0,6,6,6,6,0,0,0,0,0],
+    [0,0,6,5,5,5,5,6,0,0,0,0],
+    [0,6,5,8,8,11,8,5,6,0,0,0],
+    [0,6,5,8,11,11,11,8,5,6,0,0],
+    [0,6,5,8,8,8,8,8,5,6,0,0],
+    [0,6,5,8,9,9,9,8,5,6,0,0],
+    [0,6,5,8,8,8,8,8,5,6,0,0],
+    [0,0,6,5,5,5,5,5,6,0,0,0],
+    [0,0,0,6,5,5,5,6,0,0,0,0],
+    [0,0,0,0,6,6,6,0,0,0,0,0],
+    [0,0,0,0,14,14,14,0,0,0,0,0],
+    [0,0,0,0,0,14,0,0,0,0,0,0],
+    [0,0,0,0,0,14,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0]
+  ]
+};
+
+const GHOST = {
+  idle: [
+    [0,0,6,6,6,6,6,0,0,0],
+    [0,6,5,5,5,5,5,6,0,0],
+    [6,5,5,8,8,8,5,5,6,0],
+    [6,5,8,8,8,8,8,5,6,0],
+    [6,5,8,9,9,9,8,5,6,0],
+    [6,5,8,8,8,8,8,5,6,0],
+    [0,6,5,5,5,5,5,6,0,0],
+    [0,0,6,5,5,5,6,0,0,0],
+    [0,0,0,6,6,6,0,0,0,0],
+    [0,0,0,0,14,0,0,0,0,0],
+    [0,0,0,14,14,14,0,0,0,0],
+    [0,0,0,0,14,0,0,0,0,0]
+  ]
+};
+
+/* Boss sprites
+   - Shadow Monster: aggressive red/black (18x18)
+   - Guardian Golem: stone palette (20x22)
+*/
+const SHADOW = {
+  idle: [
+    // 18x18 compressed rows (representative, not exhaustive)
+    // We'll define a roughly circular shadow with red eyes and teeth
+    // (use indices 13 for red, 6 dark, 5 highlight, 15 stone accents where needed)
+    // For brevity, create an 18x18 block with pattern
+    ...Array(18).fill(null).map(()=>Array(18).fill(0))
+  ]
+};
+(function fillShadow(){
+  const m = SHADOW.idle;
+  for(let y=0;y<18;y++){
+    for(let x=0;x<18;x++){
+      const cx=8.5, cy=8.5;
+      const d = Math.hypot(x-cx,y-cy);
+      if(d<7) m[y][x]=6;
+      if(d<5) m[y][x]=13;
+      if(y>6 && Math.abs(x-8.5)<1.8) m[y][x]=13;
+    }
+  }
+  // eyes
+  m[6][5]=5; m[6][12]=5; m[7][5]=13; m[7][12]=13;
+  // teeth hint
+  m[11][7]=14; m[11][8]=14; m[11][9]=14;
+})();
+
+const GOLEM = {
+  idle: Array(22).fill(null).map(()=>Array(20).fill(0))
+};
+(function fillGolem(){
+  const m = GOLEM.idle;
+  for(let y=0;y<22;y++){
+    for(let x=0;x<20;x++){
+      const cx=9.5, cy=10;
+      const d = Math.hypot((x-cx)/1.1,(y-cy)/1.0);
+      if(d<9) m[y][x]=15; // stone body
+      if(d<7) m[y][x]=12;
+    }
+  }
+  // eyes
+  m[6][8]=5; m[6][11]=5;
+  // emblem
+  m[11][9]=14; m[11][10]=14; m[12][9]=14;
+})();
+
+/* ---------- Game world & render ---------- */
+const world = document.getElementById('world');
+const wctx = world.getContext('2d');
+const SCALE = 4; // scale of pixels for sprites
+const TILE = 16; // tile size for grid
+
+// player state
+const player = {
+  x: 8, y: 6,
+  dir: 'down',
+  step:0,
+  hp: 100, maxHP: 100,
+  gold: 35,
+  items: [{id:'potion',name:'Potion',hp:30,qty:2}],
+  weapon:null, armor:null
+};
+
+// NPCs
+const NPCS = [
+  {name:'Shopkeep Tom', x:3, y:6, sprite:SHOPKEEPER, kind:'shop', talk:'Welcome! I sell things.'},
+  {name:'Rival Kade', x:11, y:8, sprite:RIVAL, kind:'rival', talk:'You think you can beat me?'},
+  {name:'Whisper', x:15, y:5, sprite:GHOST, kind:'ghost', talk:'...the ruins call...'}
+];
+
+// draw grid and sprites
+function drawWorld(){
+  // background
+  wctx.fillStyle = '#061427'; wctx.fillRect(0,0,world.width,world.height);
+  // simple tiles: grass/road
+  for(let y=0;y<world.height/ (TILE); y++){
+    for(let x=0;x<world.width/(TILE); x++){
+      const sx = x*TILE, sy = y*TILE;
+      // road in center
+      if(y===8) wctx.fillStyle='#162a36'; else wctx.fillStyle='#071a1a';
+      wctx.fillRect(sx,sy,TILE,TILE);
+    }
+  }
+  // draw NPCs
+  NPCS.forEach(n=>{
+    const sx = n.x*TILE + 6, sy = n.y*TILE + 2;
+    drawPixelMap(wctx, n.sprite.idle, sx, sy, SCALE);
+  });
+  // draw player (center)
+  const px = player.x*TILE + 6, py = player.y*TILE + 2;
+  const frameIdx = player.step % PLAYER_SPRITES.down.length;
+  drawPixelMap(wctx, PLAYER_SPRITES.down[frameIdx], px, py, SCALE);
+  // overlay: grid lines subtle
+  wctx.strokeStyle='rgba(255,255,255,0.02)';
+  for(let gx=0;gx<world.width;gx+=TILE) { wctx.beginPath(); wctx.moveTo(gx,0); wctx.lineTo(gx,world.height); wctx.stroke(); }
+  for(let gy=0;gy<world.height;gy+=TILE) { wctx.beginPath(); wctx.moveTo(0,gy); wctx.lineTo(world.width,gy); wctx.stroke(); }
+}
+
+/* movement and interaction */
+document.addEventListener('keydown', (e)=>{
+  if(inBattle) return;
+  if(e.key==='ArrowUp' || e.key==='w'){ player.y = Math.max(1, player.y-1); player.step++; player.dir='up'; playStep(); }
+  if(e.key==='ArrowDown' || e.key==='s'){ player.y = Math.min(12, player.y+1); player.step++; player.dir='down'; playStep(); }
+  if(e.key==='ArrowLeft' || e.key==='a'){ player.x = Math.max(1, player.x-1); player.step++; player.dir='left'; playStep(); }
+  if(e.key==='ArrowRight' || e.key==='d'){ player.x = Math.min(18, player.x+1); player.step++; player.dir='right'; playStep(); }
+  checkNearby();
+  drawWorld();
+});
+
+/* check nearby NPCs */
+function checkNearby(){
+  const near = NPCS.find(n=> Math.abs(n.x - player.x) + Math.abs(n.y - player.y) <=1 );
+  if(near) byId('near').textContent = near.name + ' (' + near.kind + ')';
+  else byId('near').textContent = '—';
+}
+function byId(id){ return document.getElementById(id); }
+
+/* talk button */
+byId('talkBtn').addEventListener('click', ()=>{
+  const near = NPCS.find(n=> Math.abs(n.x - player.x) + Math.abs(n.y - player.y) <=1 );
+  if(!near) return alert('No one nearby.');
+  if(near.kind==='shop') openShop();
+  else if(near.kind==='rival') startFight(encounter('rival'));
+  else alert(near.name + ': "' + near.talk + '"');
+});
+
+/* shop */
+function openShop(){
+  const list = [
+    {name:'Iron Blade',cost:28,type:'weapon',atk:4},
+    {name:'Stone Armor',cost:30,type:'armor',def:4},
+    {name:'Potion',cost:8,type:'consumable',hp:30}
+  ];
+  const sel = prompt('Shop sells:\n' + list.map((it,i)=>`${i+1}. ${it.name} - ${it.cost}G`).join('\n') + '\nEnter number to buy or Cancel');
+  const idx = parseInt(sel)-1;
+  if(isNaN(idx) || !list[idx]) return;
+  const it = list[idx];
+  if(player.gold < it.cost) return alert('Not enough gold');
+  player.gold -= it.cost;
+  if(it.type==='consumable'){
+    const found = player.items.find(x=>x.id === it.name.toLowerCase().replace(' ','_'));
+    if(found) found.qty++; else player.items.push({id:it.name.toLowerCase().replace(' ','_'),name:it.name,type:'consumable',hp:it.hp,qty:1});
+  } else {
+    player.items.push({id:it.name.toLowerCase().replace(' ','_'),name:it.name,type:it.type,atk:it.atk,def:it.def,qty:1});
+  }
+  refreshUI(); alert('Purchased ' + it.name);
+}
+
+/* inventory render */
+function refreshUI(){
+  byId('hpfill').style.width = (player.hp/player.maxHP*100)+'%';
+  byId('gold').textContent = player.gold;
+  const inv = byId('inv'); inv.innerHTML = '';
+  player.items.forEach((it,idx)=>{
+    const row = document.createElement('div'); row.style.display='flex'; row.style.justifyContent='space-between'; row.style.padding='6px 4px';
+    row.innerHTML = `<div><strong>${it.name}</strong><div class="small">${it.type || ''} ${it.qty? 'x'+it.qty : ''}</div></div><div><button class="btn" data-idx="${idx}">Use/Equip</button></div>`;
+    inv.appendChild(row);
+  });
+  inv.querySelectorAll('button[data-idx]').forEach(b=> b.addEventListener('click', (e)=>{
+    const idx = +b.getAttribute('data-idx'); const it = player.items[idx];
+    if(it.type==='consumable'){ player.hp = Math.min(player.maxHP, player.hp + it.hp); it.qty--; if(it.qty<=0) player.items.splice(idx,1); refreshUI(); alert('Used ' + it.name); }
+    else if(it.type==='weapon'){ player.weapon = it; player.items.splice(idx,1); alert('Equipped ' + it.name); refreshUI(); }
+    else if(it.type==='armor'){ player.armor = it; player.items.splice(idx,1); alert('Equipped ' + it.name); refreshUI(); }
+  }));
+}
+
+/* simple step sound */
+function playStep(){ if(sfxOn) beep(800,0.02); }
+
+/* ---------- Simple WebAudio SFX & Music ---------- */
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const audio = new AudioCtx();
+let sfxOn = true, musicOn = true;
+function beep(freq, time=0.06){
+  if(!sfxOn) return;
+  const o = audio.createOscillator(); const g = audio.createGain();
+  o.type='square'; o.frequency.value = freq; g.gain.value = 0.06;
+  o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime+time);
+}
+function boom(freq=200, time=0.12){
+  if(!sfxOn) return;
+  const o = audio.createOscillator(); const g = audio.createGain(); o.type='sawtooth'; o.frequency.value=freq; g.gain.value=0.18;
+  o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime+time);
+}
+byId('toggleMusic').addEventListener('click', ()=>{ musicOn = !musicOn; alert('Music '+(musicOn?'On':'Off')); });
+byId('toggleSfx').addEventListener('click', ()=>{ sfxOn = !sfxOn; alert('SFX '+(sfxOn?'On':'Off')); });
+
+/* ---------- Battles using these sprites ----------
+   We will use battle canvas and draw the enemy/player battle sprites scaled larger.
+--------------------------------------------------*/
+const battleWrap = byId('battleWrap'); const bcan = byId('battle'); const bctx = bcan.getContext('2d');
+let inBattle = false;
+let curEnemy = null;
+
+/* helper to center-draw a pixel map in battle canvas */
+function drawBattleSprite(map, dx, dy, scale){
+  const w = map[0].length * scale;
+  const h = map.length * scale;
+  const sx = dx - w/2;
+  const sy = dy - h/2;
+  drawPixelMap(bctx, map, sx, sy, scale);
+}
+
+/* create encounter from templates */
+function encounter(name){
+  if(name==='rival') return {id:'rival',name:'Kade',hp:90,maxHP:90,style:'fast',sprite:RIVAL};
+  if(name==='boss_shadow') return {id:'shadow',name:'Shadewraith',hp:220,maxHP:220,style:'multi',sprite:SHADOW};
+  if(name==='boss_golem') return {id:'golem',name:'Aegis Golem',hp:320,maxHP:320,style:'golem',sprite:GOLEM};
+  return {id:'grunt',name:'Fledgling',hp:50,maxHP:50,style:'fast',sprite:SHOPKEEPER};
+}
+
+/* start fight */
+function startFight(enc){
+  inBattle = true; curEnemy = JSON.parse(JSON.stringify(enc));
+  battleWrap.style.display = 'block';
+  playerInBattleHP = player.hp;
+  drawBattle();
+  beep(1000,0.08);
+}
+
+/* draw battle screen */
+function drawBattle(){
+  if(!inBattle) return;
+  bctx.fillStyle = '#061022'; bctx.fillRect(0,0,bcan.width,bcan.height);
+  // enemy area
+  bctx.fillStyle = '#0b1424'; bctx.fillRect(20,20,600,140);
+  bctx.fillStyle = '#fff'; bctx.font = '20px monospace'; bctx.fillText(curEnemy.name + ' (HP '+curEnemy.hp+'/'+curEnemy.maxHP+')', 30,44);
+  // draw enemy sprite
+  drawBattleSprite(curEnemy.sprite.idle, 320, 95, 6);
+  // player card
+  bctx.fillStyle = '#071428'; bctx.fillRect(20,170,600,70);
+  bctx.fillStyle = '#fff'; bctx.fillText('Aster — HP ' + player.hp + '/' + player.maxHP, 30,200);
+}
+
+/* simple battle loop for bullet-dodge and phases */
+let battleTimer = 0;
+let bullets = [];
+
+/* spawn bullets based on enemy style */
+function spawnPatternB(style,phase){
+  if(style==='fast'){
+    for(let i=0;i<5;i++){
+      const x = Math.random()*600+20; bullets.push({x,y:10+Math.random()*80,vx:0,vy:1.2+phase*0.2, damage:6+phase});
+    }
+  } else if(style==='golem'){
+    // heavy slow projectiles
+    const side = Math.random()<0.5 ? -1 : 1;
+    const x = side===-1 ? -10 : 650;
+    const y = 40 + Math.random()*120;
+    const vx = side===-1 ? 1.4+phase*0.2 : -1.4-phase*0.2;
+    bullets.push({x,y,vx,vy:0,damage:12+phase});
+  } else if(style==='multi'){
+    const num = 8 + phase*2;
+    for(let i=0;i<num;i++){
+      const a = (i/num)*Math.PI*2 + (battleTimer*0.06);
+      const sx = 320 + Math.cos(a)*20;
+      const sy = 80 + Math.sin(a)*20;
+      const angle = Math.atan2(220 - sy, 320 - sx);
+      bullets.push({x:sx,y:sy,vx:Math.cos(angle)*(1.4+phase*0.2),vy:Math.sin(angle)*(1.4+phase*0.2),damage:10+phase});
+    }
+  }
+}
+
+/* battle ticking */
+setInterval(()=>{
+  if(!inBattle) return;
+  battleTimer++;
+  if(battleTimer % 20 === 0) spawnPatternB(curEnemy.style, curEnemy.phase || 1);
+  // move bullets
+  bullets.forEach(b=>{ b.x += b.vx; b.y += b.vy; });
+  bullets = bullets.filter(b=> b.x>0 && b.x<640 && b.y>0 && b.y<260 );
+  // collision: player's heart at center bottom (320,220)
+  bullets.forEach((b,i)=>{
+    const dx = b.x - 320, dy = b.y - 220;
+    if(Math.hypot(dx,dy) < 14){
+      player.hp = Math.max(0, player.hp - b.damage);
+      bullets.splice(i,1);
+      boom(180,0.08);
+      refreshUI();
+      if(player.hp<=0){ endBattle(false); }
+    }
+  });
+  drawBattle();
+  // draw bullets on top
+  bullets.forEach(b=>{
+    bctx.fillStyle = '#ffd36b'; bctx.fillRect(b.x-4,b.y-4,8,8);
+  });
+}, 40);
+
+/* simple player actions */
+byId('btnFight').addEventListener('click', ()=> {
+  if(!inBattle) return;
+  // timing attack: small prompt (space to hit)
+  const hit = confirm('Timing attack: press OK to attempt a strong hit (simulates timing).');
+  let dmg;
+  if(hit) dmg = randInt(20,34); else dmg = randInt(8,12);
+  curEnemy.hp = Math.max(0, curEnemy.hp - dmg);
+  addLog('You dealt '+dmg+' damage.');
+  if(curEnemy.hp<=0) endBattle(true);
+});
+byId('btnAct').addEventListener('click', ()=> {
+  if(!inBattle) return;
+  const ok = confirm('Try ACT to calm the enemy? OK = attempt');
+  if(ok && Math.random() < 0.5){ addLog('Enemy calmed a bit!'); curEnemy.pacified = (curEnemy.pacified||0) + 1; }
+  else { addLog('ACT had no effect.'); }
+});
+byId('btnItem').addEventListener('click', ()=> {
+  if(!inBattle) return;
+  const pot = player.items.find(i=>i.id==='potion');
+  if(!pot) return alert('No potions');
+  player.hp = Math.min(player.maxHP, player.hp + pot.hp); pot.qty--; if(pot.qty<=0) player.items = player.items.filter(i=>i!==pot);
+  addLog('Used Potion (+'+pot.hp+')');
+  refreshUI();
+});
+byId('btnMercy').addEventListener('click', ()=> {
+  if(!inBattle) return;
+  if(curEnemy.pacified >= 3){ addLog('You spared ' + curEnemy.name); endBattle(true,true); }
+  else { addLog('Not ready to spare'); }
+});
+
+/* end battle */
+function endBattle(victory,spared){
+  inBattle = false; battleWrap.style.display = 'none'; bullets=[]; battleTimer=0;
+  if(spared){ addLog('You spared ' + curEnemy.name + '. Reward: partial gold.'); player.gold += Math.floor((curEnemy.loot||10)/3); refreshUI(); }
+  else if(victory){ addLog('Victory! You earned '+(curEnemy.loot||15)+'G'); player.gold += (curEnemy.loot||15); refreshUI(); if(curEnemy.id==='boss1'){ /*boss logic*/ } }
+  else { addLog('Defeated — you awaken at the clinic.'); player.hp = Math.max(12, Math.floor(player.maxHP*0.4)); refreshUI(); }
+  curEnemy = null;
+}
+
+/* ---------- Helpers / Misc ---------- */
+function addLog(t){ console.log(t); /* you can add to in-game log UI later */ }
+function randInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+
+/* ---------- Start / Init ---------- */
+drawWorld(); refreshUI(); checkNearby();
+
+/* wiring boss button for demo */
+byId('bossBtn').addEventListener('click', ()=> {
+  const choice = prompt('Which boss?\n1. Shadow Monster\n2. Guardian Golem\nEnter 1 or 2');
+  if(choice==='1') startFight(encounter('boss_shadow'));
+  if(choice==='2') startFight(encounter('boss_golem'));
+});
+
+/* Save / Load (simple) */
+byId('saveBtn').addEventListener('click', ()=> {
+  const name = prompt('Save name:'); if(!name) return;
+  const data = {player, NPCS};
+  localStorage.setItem('EE_SAVE_'+name, JSON.stringify(data));
+  alert('Saved as '+name);
+});
+byId('loadBtn').addEventListener('click', ()=> {
+  const key = prompt('Load name:'); if(!key) return;
+  const raw = localStorage.getItem('EE_SAVE_'+key); if(!raw) return alert('Not found');
+  const data = JSON.parse(raw); Object.assign(player, data.player); // do minimal merge
+  alert('Loaded ' + key); drawWorld(); refreshUI();
+});
+
+/* unlock audio on first click */
+document.addEventListener('click', function unlock(){
+  audio.resume().catch(()=>{});
+  document.removeEventListener('click', unlock);
+});
+
+/* Expose some debug functions to console */
+window.EE = { drawWorld, startFight, encounter, PLAYER_SPRITES, SHOPKEEPER, RIVAL, GHOST, SHADOW, GOLEM };
+
+</script>
+</body>
+</html>
